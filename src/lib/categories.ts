@@ -279,7 +279,7 @@ export const CATEGORY_META: Record<
     ],
   },
   meat: {
-    label: 'Meat, Fish & Eggs+',
+    label: 'Meat & Seafood',
     keywords: [
       'chicken',
       'mutton',
