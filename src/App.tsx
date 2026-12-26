@@ -30,6 +30,42 @@ const PIE_COLORS = [
   '#6b8f78',
 ]
 
+function downloadExcelCsv(report: SpendReport) {
+  const header = ['order_id', 'date', 'status', 'total_inr', 'included']
+  const lines = [header.join(',')]
+  for (const o of report.orders) {
+    const yearOk = o.date.startsWith(String(report.year))
+    if (!yearOk) continue
+    const cells = [
+      o.id,
+      o.date,
+      o.status,
+      String(o.total),
+      o.included ? 'yes' : 'no',
+    ].map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v))
+    lines.push(cells.join(','))
+  }
+  // Category sheet-like second section
+  lines.push('')
+  lines.push('category,amount_inr,share_pct')
+  for (const c of report.categories) {
+    lines.push(
+      [c.label, String(c.amount), String(Math.round(c.share * 1000) / 10)]
+        .map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v))
+        .join(','),
+    )
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\n')], {
+    type: 'text/csv;charset=utf-8',
+  })
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(blob),
+    download: `blinkit-spend-${report.year}.csv`,
+  })
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 function ReportView({
   report,
   onReset,
@@ -50,6 +86,13 @@ function ReportView({
           )}
         </div>
         <div className="cta-row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => downloadExcelCsv(report)}
+          >
+            Download Excel CSV
+          </button>
           <button type="button" className="btn btn-soft" onClick={onReset}>
             Start over
           </button>
@@ -236,9 +279,9 @@ export default function App() {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const inputRef = useRef<HTMLInputElement>(null)
 
-  async function copyExportScript() {
+  async function copyExportScript(path = '/blinkit-export-excel.js') {
     try {
-      const res = await fetch('/blinkit-export.user.js')
+      const res = await fetch(path)
       if (!res.ok) throw new Error('Could not load export script')
       const text = await res.text()
       await navigator.clipboard.writeText(text)
@@ -350,15 +393,19 @@ export default function App() {
               </li>
             </ol>
             <div className="cta-row" style={{ marginTop: '0.25rem' }}>
-              <button type="button" className="btn btn-primary" onClick={() => void copyExportScript()}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void copyExportScript('/blinkit-export-excel.js')}
+              >
                 {copyState === 'copied'
                   ? 'Copied — paste in Blinkit console'
                   : copyState === 'failed'
                     ? 'Copy failed — download instead'
-                    : 'Copy export script'}
+                    : 'Copy Excel export script'}
               </button>
-              <a className="btn btn-soft" href="/blinkit-export.user.js" download>
-                Download .js file
+              <a className="btn btn-soft" href="/blinkit-export-excel.js" download>
+                Download Excel script
               </a>
             </div>
             <div className="note">
