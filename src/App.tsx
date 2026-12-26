@@ -233,7 +233,22 @@ export default function App() {
   const [report, setReport] = useState<SpendReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const inputRef = useRef<HTMLInputElement>(null)
+
+  async function copyExportScript() {
+    try {
+      const res = await fetch('/blinkit-export.user.js')
+      if (!res.ok) throw new Error('Could not load export script')
+      const text = await res.text()
+      await navigator.clipboard.writeText(text)
+      setCopyState('copied')
+      window.setTimeout(() => setCopyState('idle'), 2500)
+    } catch {
+      setCopyState('failed')
+      window.setTimeout(() => setCopyState('idle'), 3000)
+    }
+  }
 
   function loadOrders(raw: unknown, isSample: boolean) {
     try {
@@ -306,38 +321,44 @@ export default function App() {
           </header>
 
           <section className="panel how rise rise-delay-1">
-            <h2>How to get your total spend</h2>
+            <h2>You&apos;re logged in — finish the export</h2>
             <p>
-              Blinkit has <strong>no public / open API</strong> for order history.
-              Unofficial reverse-engineered clients exist, but the safest path for
-              this project is exporting from your own logged-in browser — never
-              paste your phone number or OTP into chat.
+              This agent cannot reach your desktop Blinkit tab. On that page, copy
+              the script below into the browser console. It uses your existing
+              session and downloads your orders (≈1.5s per order).
             </p>
             <ol className="steps">
               <li>
-                Open{' '}
+                Stay on{' '}
                 <a href="https://blinkit.com/account/orders" target="_blank" rel="noreferrer">
                   blinkit.com/account/orders
-                </a>{' '}
-                and sign in yourself.
-              </li>
-              <li>
-                Download{' '}
-                <a href="/blinkit-export.user.js" download>
-                  blinkit-export.user.js
                 </a>
-                , open DevTools → Console on that page, paste the script, press
-                Enter. Wait while it pages through orders (≈1.5s each).
+                .
               </li>
               <li>
-                Chrome downloads <code>blinkit-orders.PERSONAL.json</code>. Upload
-                it below. Totals include fees; cancelled orders are excluded.
+                Press <code>F12</code> (or ⌥⌘J) → <strong>Console</strong> → paste
+                the script → Enter. Allow clipboard paste if the browser asks.
+              </li>
+              <li>
+                When it finishes, Chrome saves{' '}
+                <code>blinkit-orders.PERSONAL.json</code>. Drop that file below.
               </li>
             </ol>
+            <div className="cta-row" style={{ marginTop: '0.25rem' }}>
+              <button type="button" className="btn btn-primary" onClick={() => void copyExportScript()}>
+                {copyState === 'copied'
+                  ? 'Copied — paste in Blinkit console'
+                  : copyState === 'failed'
+                    ? 'Copy failed — download instead'
+                    : 'Copy export script'}
+              </button>
+              <a className="btn btn-soft" href="/blinkit-export.user.js" download>
+                Download .js file
+              </a>
+            </div>
             <div className="note">
-              <strong>Privacy:</strong> do not send your phone number, OTP, or the
-              JSON export in this chat. Run the exporter locally; this app reads
-              the file only in your browser.
+              <strong>Privacy:</strong> keep the JSON on your machine. Prefer
+              uploading it here in the app rather than pasting it into chat.
             </div>
           </section>
 
