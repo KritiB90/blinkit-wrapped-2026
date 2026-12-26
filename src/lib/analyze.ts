@@ -10,6 +10,7 @@ import type {
 } from '../types'
 
 const CANCELLED = new Set(['CANCELLED', 'CANCELED', 'FAILED', 'REJECTED'])
+const DELIVERED = new Set(['DELIVERED', 'ARRIVED', 'COMPLETED'])
 
 function monthKey(isoDate: string): string {
   return isoDate.slice(0, 7)
@@ -127,7 +128,7 @@ export function buildReport(
       status,
       payment: order.payment ?? null,
       items,
-      included: !cancelled && status === 'DELIVERED',
+      included: !cancelled && DELIVERED.has(status),
     })
   }
 
