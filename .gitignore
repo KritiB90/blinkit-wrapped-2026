@@ -12,7 +12,7 @@ dist
 dist-ssr
 *.local
 
-# Editor directories and files
+# Editor
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -23,7 +23,19 @@ dist-ssr
 *.sln
 *.sw?
 
-# personal exports
+# Secrets & env (never commit real tokens)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Personal Blinkit exports (real spend data)
 data/
 *.PERSONAL.json
 *.PERSONAL.csv
+blinkit-orders-*.json
+blinkit-orders-*.csv
+blinkit-orders-*.xlsx
+blinkit-orders-*.xls
+SPENDING-REPORT.md

@@ -1,8 +1,29 @@
 # Blinkit Spend
 
-Personal yearly spend analyzer for Blinkit orders: **total order value**, category breakdown, monthly trends, and top items.
+**Blinkit posted a 2026 Wrapped — but it never told me the one number I actually wanted: how much I spent.**
 
-Blinkit does **not** offer a public open API for order history. This project uses a **local browser export** of your own session (no phone number shared with the app or with an AI agent).
+So I built this.
+
+This project exports your own Blinkit order history from a logged-in browser session, then turns it into a personal spend report: total order value, category breakdown, monthly trends, and top items. Cancelled / failed / zero-total orders are excluded from the headline spend.
+
+> Not affiliated with Blinkit or Zomato. Unofficial. For personal use on your own account data.
+
+---
+
+## Why this exists
+
+Blinkit’s year-end Wrapped is fun (orders, habits, vibes) — but it skipped **total spend**. For a quick-commerce app, that’s the stat that matters most: how much money left the account.
+
+There is also **no public / open Blinkit API** for order history. Community tools reverse-engineer private endpoints, but they need OTP login and break often. This project takes a safer path:
+
+1. You stay logged in on [blinkit.com/account/orders](https://blinkit.com/account/orders)
+2. A small script runs **in your browser** (same session the site already uses)
+3. It downloads `blinkit-orders-YYYY.PERSONAL.json` (+ CSV)
+4. The web app analyzes that file **entirely client-side**
+
+Your auth tokens never need to be committed, pasted into a README, or stored in this repo.
+
+---
 
 ## Quick start
 
@@ -11,32 +32,94 @@ npm install
 npm run dev
 ```
 
-1. Open [blinkit.com/account/orders](https://blinkit.com/account/orders) while logged in.
-2. Paste `/public/blinkit-export.user.js` into the browser console (or install it as a userscript).
-3. Upload the downloaded `blinkit-orders.PERSONAL.json` in the app.
-4. Or click **Preview with sample data** to see the UI without an export.
+Open the app → **Preview with sample data**, or upload your own export.
+
+### Export your real 2026 orders
+
+1. Log in at [blinkit.com/account/orders](https://blinkit.com/account/orders)
+2. Open DevTools → **Console** (if Chrome blocks paste, type `allow pasting` first)
+3. Paste the contents of [`public/blinkit-export-excel.js`](public/blinkit-export-excel.js)
+4. Click **Export 2026 Excel (full details)** on the yellow panel
+5. Wait (≈1.2s per order on purpose, to avoid rate limits)
+6. Upload the downloaded `.PERSONAL.json` into the app (or open the `.csv` in Excel)
+
+The full-details exporter calls the order list API, then each order’s detail endpoint (same data as `/account/orders/{cart_id}/{order_id}`) so you get **bill totals + line items**, not just summary cards.
+
+---
 
 ## What you get
 
-- Headline **total spend** for a chosen year (default 2026), excluding cancelled/failed orders
-- Category buckets (dairy, produce, staples, snacks, …) estimated from item names
-- Monthly spend chart, top items, payment mix
-- All analysis runs **client-side** — the JSON stays in the browser
+| Output | Meaning |
+| --- | --- |
+| Total spend | Sum of delivered orders with a positive bill |
+| Categories | Home, beauty, dairy, produce, staples, … (keyword rules on item names) |
+| Monthly chart | Spend by month |
+| Top items | Highest allocated line items |
+| CSV | One row per item — opens in Excel |
 
-## Privacy
+Sample data in the app is synthetic. Your real export stays on your machine unless you upload it somewhere yourself.
 
-- Do **not** paste your phone number, OTP, or order export into chat with an AI agent.
-- The exporter never reads address / phone / name fields and strips card digits from payment text.
-- Unofficial reverse-engineered Blinkit APIs exist (e.g. community CLIs/MCPs); they require OTP login on **your** machine. Prefer the export path for this project.
+---
+
+## Privacy & security (please read)
+
+**Do not commit secrets or personal exports.**
+
+This repo must never contain:
+
+- `access_token` / `auth_key` values
+- phone numbers or OTPs
+- `*.PERSONAL.json`, order CSVs, or Excel dumps of your real history
+
+The exporter **reads tokens from your browser’s `localStorage` / cookies at runtime** so requests look like the real site. That is intentional. Those values belong only in your browser session — not in git, issues, or chat logs.
+
+`.gitignore` already excludes:
+
+```text
+data/
+*.PERSONAL.json
+*.PERSONAL.csv
+.env
+.env.*
+blinkit-orders-*.csv
+blinkit-orders-*.xlsx
+blinkit-orders-*.json
+```
+
+Optional local Python fetcher (`scripts/fetch_orders_local.py`) expects env vars (`BLINKIT_AUTH_KEY`, `BLINKIT_ACCESS_TOKEN`). Prefer the browser script; cloud/datacenter IPs are often blocked by Cloudflare anyway.
+
+---
+
+## Project layout
+
+```text
+public/blinkit-export-excel.js   # console script → CSV + JSON (full details)
+public/blinkit-export.user.js    # alternate exporter / panel
+public/blinkit-diagnose.js       # quick login/session check
+src/lib/analyze.ts               # parse export → spend report
+src/lib/categories.ts            # item → category rules
+src/data/sampleOrders.ts         # fake demo data only
+scripts/fetch_orders_local.py    # optional desktop fetch via env vars
+```
+
+---
 
 ## Scripts
 
-| Command        | Purpose              |
-| -------------- | -------------------- |
-| `npm run dev`  | Local development    |
-| `npm run build`| Production build     |
-| `npm run preview` | Preview production |
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Local Vite app |
+| `npm run build` | Production build |
+| `npm run preview` | Preview production build |
+
+---
+
+## Disclaimer
+
+Unofficial personal project. Blinkit’s private APIs and page shapes can change without notice; the exporter may need updates. Use only on your own account, respect Blinkit’s terms, and rate-limit politely.
+
+Exporter approach adapted from [infinparse / purchase-history-parsers](https://github.com/vshikhar95/infinparse) (MIT).
 
 ## License
 
-MIT. The exporter is adapted from [infinparse / purchase-history-parsers](https://github.com/vshikhar95/infinparse) (MIT). Not affiliated with Blinkit / Zomato.
+MIT

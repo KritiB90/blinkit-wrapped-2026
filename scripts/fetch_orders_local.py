@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
-Run this on YOUR computer (not a cloud VM) — Blinkit Cloudflare blocks datacenter IPs.
+Optional desktop fetcher. Prefer public/blinkit-export-excel.js in your browser.
+
+Blinkit Cloudflare often blocks datacenter / cloud IPs (HTTP 403). Run only on
+your own home network if you use this script.
 
   pip install curl_cffi openpyxl
-  export BLINKIT_AUTH_KEY='…'
-  export BLINKIT_ACCESS_TOKEN='…'
+  export BLINKIT_AUTH_KEY=          # from your browser session — do not commit
+  export BLINKIT_ACCESS_TOKEN=      # from your browser session — do not commit
   python3 fetch_orders_local.py
 
-Writes blinkit-orders-2026.xlsx and blinkit-orders-2026.json in the current folder.
-Never commit tokens or the output files.
+Writes blinkit-orders-2026.xlsx / .json locally. Never commit tokens or outputs.
 """
 
 from __future__ import annotations
