@@ -23,6 +23,8 @@ export type CategoryId =
   | 'beverages'
   | 'personal_care'
   | 'household'
+  | 'home'
+  | 'beauty'
   | 'meat'
   | 'bakery'
   | 'frozen'

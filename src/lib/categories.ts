@@ -196,12 +196,16 @@ export const CATEGORY_META: Record<
       'wine',
       'alcohol',
       'beverage',
-      'drink',
+      'soft drink',
       'nectar',
       'squash',
-      'ors',
       'electral',
       'gatorade',
+      'coca-cola',
+      'coca cola',
+      'kinley',
+      'bisleri',
+      'packaged drinking water',
     ],
   },
   personal_care: {
@@ -215,26 +219,71 @@ export const CATEGORY_META: Record<
       'toothpaste',
       'toothbrush',
       'deodorant',
-      'perfume',
       'moisturizer',
       'lotion',
-      'cream',
       'sunscreen',
       'razor',
       'shaving',
       'sanitary',
-      'pad',
       'tampon',
       'diaper',
       'tissue',
       'cotton',
-      'makeup',
-      'lipstick',
-      'serum',
       'hair oil',
       'hair colour',
       'hair color',
-      'detergent face',
+    ],
+  },
+  beauty: {
+    label: 'Beauty & Fragrance',
+    keywords: [
+      'perfume',
+      'body mist',
+      'fragrance',
+      'shower gel',
+      'bath & body',
+      'makeup',
+      'lipstick',
+      'serum',
+      'sheet mask',
+      'face mask',
+      'toner',
+      'eyeliner',
+      'mascara',
+      'foundation',
+      'skincare',
+      'the face shop',
+      'nykaa',
+    ],
+  },
+  home: {
+    label: 'Home & Lifestyle',
+    keywords: [
+      'sofa cover',
+      'wall clock',
+      'wall plate',
+      'cushion',
+      'curtain',
+      'bouquet',
+      'flower',
+      'ornament',
+      'candle',
+      'decor',
+      'chumbak',
+      'fry pan',
+      'cookware',
+      'utensil',
+      'giva',
+      'earring',
+      'dangler',
+      'jewellery',
+      'jewelry',
+      'necklace',
+      'massager',
+      'homeessentials',
+      'nautica',
+      'floreal',
+      'kidology',
     ],
   },
   household: {
@@ -273,7 +322,6 @@ export const CATEGORY_META: Record<
       'repellent',
       'battery',
       'bulb',
-      'candle',
       'match',
       'lighter',
     ],
@@ -404,17 +452,19 @@ export const CATEGORY_META: Record<
 const PRIORITY: CategoryId[] = [
   'baby',
   'pet',
+  'beauty',
+  'home',
   'meat',
   'dairy',
   'frozen',
   'bakery',
   'produce',
+  'health',
   'beverages',
   'snacks',
   'staples',
   'personal_care',
   'household',
-  'health',
   'other',
 ]
 
@@ -423,7 +473,16 @@ export function categorizeItem(name: string): CategoryId {
   for (const id of PRIORITY) {
     if (id === 'other') continue
     const { keywords } = CATEGORY_META[id]
-    if (keywords.some((k) => n.includes(k))) return id
+    if (
+      keywords.some((k) => {
+        if (k.length <= 3) {
+          return new RegExp(`(?:^|[^a-z])${k}(?:[^a-z]|$)`).test(n)
+        }
+        return n.includes(k)
+      })
+    ) {
+      return id
+    }
   }
   return 'other'
 }
