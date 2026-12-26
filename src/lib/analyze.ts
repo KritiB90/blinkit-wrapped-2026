@@ -38,6 +38,18 @@ function allocateItemAmounts(
     0,
   )
 
+  if (withPrice.length === 0) {
+    return [
+      {
+        name: 'Order total (no line items in export)',
+        qty: 1,
+        price: orderTotal,
+        allocated: orderTotal,
+        category: 'other' as CategoryId,
+      },
+    ]
+  }
+
   if (pricedSum > 0) {
     const scale = orderTotal > 0 ? orderTotal / pricedSum : 1
     // Prefer real line prices; scale only if they don't sum to the bill (fees/discounts).

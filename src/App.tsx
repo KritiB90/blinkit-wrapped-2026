@@ -321,27 +321,32 @@ export default function App() {
           </header>
 
           <section className="panel how rise rise-delay-1">
-            <h2>You&apos;re logged in — finish the export</h2>
+            <h2>Export from your Blinkit tab</h2>
             <p>
-              This agent cannot reach your desktop Blinkit tab. On that page, copy
-              the script below into the browser console. It uses your existing
-              session and downloads your orders (≈1.5s per order).
+              I can&apos;t control your desktop browser. Updated exporter v0.2 adds
+              an on-page yellow panel and a <strong>Fast totals</strong> mode (no
+              per-order detail calls — more reliable for yearly spend).
             </p>
             <ol className="steps">
               <li>
-                Stay on{' '}
+                Open{' '}
                 <a href="https://blinkit.com/account/orders" target="_blank" rel="noreferrer">
                   blinkit.com/account/orders
-                </a>
-                .
+                </a>{' '}
+                and confirm you can see past orders.
               </li>
               <li>
-                Press <code>F12</code> (or ⌥⌘J) → <strong>Console</strong> → paste
-                the script → Enter. Allow clipboard paste if the browser asks.
+                <code>F12</code> → <strong>Console</strong>. If Chrome blocks paste,
+                type <code>allow pasting</code> and press Enter first.
               </li>
               <li>
-                When it finishes, Chrome saves{' '}
-                <code>blinkit-orders.PERSONAL.json</code>. Drop that file below.
+                Click <strong>Copy export script</strong> below, paste into the
+                console, Enter. A yellow panel appears — click{' '}
+                <strong>Fast totals</strong>.
+              </li>
+              <li>
+                Upload the downloaded <code>blinkit-orders.PERSONAL.json</code>{' '}
+                here.
               </li>
             </ol>
             <div className="cta-row" style={{ marginTop: '0.25rem' }}>
@@ -357,8 +362,10 @@ export default function App() {
               </a>
             </div>
             <div className="note">
-              <strong>Privacy:</strong> keep the JSON on your machine. Prefer
-              uploading it here in the app rather than pasting it into chat.
+              <strong>If it still fails:</strong> tell me the exact red error from
+              the console (or what the yellow panel says after Diagnose). Common
+              fixes: wrong tab (must be blinkit.com), not fully logged in, or
+              paste blocked until you type <code>allow pasting</code>.
             </div>
           </section>
 
