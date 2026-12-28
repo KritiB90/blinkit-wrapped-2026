@@ -55,6 +55,17 @@ The full-details exporter calls the order list API, then each order’s detail e
 
 This uses `GET /dapi/order/all` with your **browser session** (no tokens to copy). Swiggy’s web history can be capped (recent pages / ~1 year). If 2026 looks incomplete, use the app: **Profile → Account Statements → Food** (PDF, max 6 months per request).
 
+### Export Instamart 2026 orders
+
+1. Log in at [instamart.in/account-details](https://instamart.in/account-details)
+2. Open DevTools → **Console** (type `allow pasting` first if needed)
+3. Paste the contents of [`public/instamart-export-excel.js`](public/instamart-export-excel.js)
+4. Click **Export 2026 Instamart orders**
+5. If it finds nothing: click **Capture from page**, open **Orders / Past orders**, scroll to load history, then Export again
+6. Keep `instamart-orders-2026.PERSONAL.json` (+ CSV) locally — do not commit
+
+Tries `/api/instamart/orders` in your session first; can also listen for order API calls the page makes. If 2026 still looks short, use the Swiggy app: **Profile → Account Statements → Instamart** (PDF, max 6 months per request).
+
 ---
 
 ## What you get
@@ -105,6 +116,7 @@ Optional local Python fetcher (`scripts/fetch_orders_local.py`) expects env vars
 ```text
 public/blinkit-export-excel.js   # Blinkit console script → CSV + JSON
 public/swiggy-export-excel.js    # Swiggy Food console script → CSV + JSON
+public/instamart-export-excel.js # Instamart console script → CSV + JSON
 public/blinkit-export.user.js    # alternate Blinkit exporter / panel
 public/blinkit-diagnose.js       # quick Blinkit login/session check
 src/lib/analyze.ts               # parse export → spend report
