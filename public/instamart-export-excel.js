@@ -1,19 +1,14 @@
 /**
- * Instamart → Excel (CSV) + JSON for 2026
+ * Instamart → Excel (CSV) + JSON for 2026  (v2 — capture-first)
  *
- * Run while logged in on:
- *   https://instamart.in/account-details
- *   (or https://instamart.in / https://instamart.swiggy.com / Orders)
+ * Run on https://instamart.in while logged in (account-details or Orders):
+ * 1) F12 → Console → allow pasting if needed
+ * 2) Paste this whole file → Enter
+ * 3) Capture starts automatically — open Orders / Past orders and SCROLL
+ * 4) When the panel shows captured count > 0, click Export 2026
  *
- * 1) F12 → Console
- * 2) If Chrome blocks paste: type allow pasting → Enter
- * 3) Paste this whole file → Enter
- * 4) Click "Export 2026" (tries Instamart APIs first)
- *    OR "Capture from page" → open Past / Orders and scroll → Export again
- *
- * Never paste cookies or OTP. Requests use your browser session only.
- *
- * Fallback if web history is short: Swiggy app → Account Statements → Instamart PDF.
+ * If APIs alone return empty: use Capture (default) or app Account Statements PDF.
+ * Never paste cookies / OTP.
  */
 (() => {
   const YEAR = 2026
@@ -21,10 +16,12 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
   const state = {
-    captureOn: false,
-    captured: [], // raw order-like objects from network
+    captureOn: true,
+    captured: [],
     seenIds: new Set(),
     lastUrls: [],
+    lastApiSamples: [], // {url, status, preview}
+    interestingUrls: [],
   }
 
   function setStatus(msg) {
@@ -56,7 +53,9 @@
   }
 
   function isoLocal(d) {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate(),
+    ).padStart(2, '0')}`
   }
 
   function parseOrderDate(raw) {
@@ -124,8 +123,7 @@
 
   function pickLatLng() {
     const cookies = cookieMap()
-    const keys = Object.keys(localStorage)
-    for (const k of keys) {
+    for (const k of Object.keys(localStorage)) {
       const v = safeJson(localStorage.getItem(k))
       if (!v || typeof v !== 'object') continue
       const lat = v.lat ?? v.latitude ?? v.coords?.lat
@@ -140,84 +138,140 @@
 
   function buildHeaders() {
     const h = {
-      Accept: 'application/json',
+      Accept: 'application/json, text/plain, */*',
       'Content-Type': 'application/json',
+      __fetch_req__: 'true',
+      platform: 'web',
     }
     const cookies = cookieMap()
-    const tid = cookies.tid || cookies._session_tid || localStorage.getItem('tid')
+    const tid =
+      cookies.tid ||
+      cookies._session_tid ||
+      localStorage.getItem('tid') ||
+      sessionStorage.getItem('tid')
+    const sid = cookies.sid || cookies.__SW || localStorage.getItem('sid')
     const deviceId =
       cookies.deviceId ||
       cookies.device_id ||
       localStorage.getItem('deviceId') ||
       localStorage.getItem('device_id')
-    if (tid) h.tid = tid
-    if (deviceId) h['device-id'] = deviceId
+    const token =
+      cookies.token ||
+      cookies.access_token ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('access_token')
+    if (tid) {
+      h.tid = tid
+      h['session-tid'] = tid
+    }
+    if (sid) h.sid = sid
+    if (deviceId) {
+      h['device-id'] = deviceId
+      h.deviceId = deviceId
+    }
+    if (token) {
+      h.token = token
+      h.Authorization = `Bearer ${token}`
+    }
     const loc = pickLatLng()
     if (loc) {
       h.lat = loc.lat
       h.lng = loc.lng
+      h.lon = loc.lng
     }
     return h
   }
 
+  function rememberSample(url, status, json) {
+    const preview = {
+      url,
+      status,
+      keys: json && typeof json === 'object' ? Object.keys(json).slice(0, 20) : [],
+      statusCode: json?.statusCode ?? json?.status_code ?? null,
+      statusMessage: json?.statusMessage ?? json?.message ?? null,
+      dataType: Array.isArray(json?.data)
+        ? `array(${json.data.length})`
+        : json?.data && typeof json.data === 'object'
+          ? `object keys=${Object.keys(json.data).slice(0, 12).join(',')}`
+          : typeof json?.data,
+      orderCountGuess: collectOrdersDeep(json).length,
+    }
+    state.lastApiSamples.unshift(preview)
+    if (state.lastApiSamples.length > 15) state.lastApiSamples.pop()
+    window.__imXlLastOrdersResponse = json
+    window.__imXlLastApiSamples = state.lastApiSamples
+    return preview
+  }
+
   async function fetchJson(url, init = {}) {
     const absolute = url.startsWith('http') ? url : `${location.origin}${url}`
-    for (let attempt = 0, wait = 5000; ; attempt++) {
-      const r = await fetch(absolute, {
-        method: init.method || 'GET',
-        credentials: 'include',
-        headers: { ...buildHeaders(), ...(init.headers || {}) },
-        body: init.body,
-      })
-      const text = await r.text()
-      if ((r.status === 429 || r.status === 202) && attempt < 5) {
-        setStatus(`Throttled (HTTP ${r.status}) — wait ${wait / 1000}s…`)
-        await sleep(wait)
-        wait = Math.min(wait * 2, 60000)
-        continue
-      }
-      if (!text.trim()) {
-        if (attempt < 3) {
-          await sleep(wait)
-          continue
-        }
-        throw new Error(`Empty response from ${absolute}`)
-      }
-      let json
-      try {
-        json = JSON.parse(text)
-      } catch {
-        throw new Error(`Non-JSON from ${absolute} (HTTP ${r.status})`)
-      }
-      return { ok: r.ok, status: r.status, json, url: absolute }
+    const loc = pickLatLng()
+    let finalUrl = absolute
+    if (loc && !/[?&]lat=/.test(absolute)) {
+      const u = new URL(absolute, location.origin)
+      if (!u.searchParams.has('lat')) u.searchParams.set('lat', loc.lat)
+      if (!u.searchParams.has('lng')) u.searchParams.set('lng', loc.lng)
+      finalUrl = u.toString()
     }
+    const r = await fetch(finalUrl, {
+      method: init.method || 'GET',
+      credentials: 'include',
+      headers: { ...buildHeaders(), ...(init.headers || {}) },
+      body: init.body,
+    })
+    const text = await r.text()
+    let json = null
+    try {
+      json = text ? JSON.parse(text) : null
+    } catch {
+      throw new Error(`Non-JSON from ${finalUrl} (HTTP ${r.status}) body=${text.slice(0, 80)}`)
+    }
+    rememberSample(finalUrl, r.status, json)
+    return { ok: r.ok, status: r.status, json, url: finalUrl, text }
   }
 
   function looksLikeOrder(o) {
-    if (!o || typeof o !== 'object') return false
-    const id = o.order_id ?? o.orderId ?? o.id
-    const total = o.order_total ?? o.totalAmount ?? o.total ?? o.grand_total
-    const items = o.order_items || o.items || o.itemList
-    return id != null && (total != null || (Array.isArray(items) && items.length))
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return false
+    const id = o.order_id ?? o.orderId ?? o.orderID ?? o.id
+    if (id == null || id === '') return false
+    const hasMoney =
+      o.order_total != null ||
+      o.totalAmount != null ||
+      o.total != null ||
+      o.grand_total != null ||
+      o.billDetails != null ||
+      o.order_items != null ||
+      o.items != null ||
+      o.itemList != null ||
+      o.restaurant_name != null ||
+      o.storeName != null ||
+      o.order_status != null ||
+      o.status != null ||
+      o.order_time != null ||
+      o.createdAt != null
+    return hasMoney
   }
 
-  function collectOrdersDeep(node, out = [], depth = 0) {
-    if (depth > 8 || node == null) return out
+  function collectOrdersDeep(node, out = [], depth = 0, seen = new Set()) {
+    if (depth > 10 || node == null) return out
+    if (typeof node !== 'object') return out
+    if (seen.has(node)) return out
+    seen.add(node)
+
     if (Array.isArray(node)) {
       if (node.length && looksLikeOrder(node[0])) {
         for (const o of node) if (looksLikeOrder(o)) out.push(o)
         return out
       }
-      for (const x of node) collectOrdersDeep(x, out, depth + 1)
+      for (const x of node) collectOrdersDeep(x, out, depth + 1, seen)
       return out
     }
-    if (typeof node === 'object') {
-      for (const k of ['orders', 'orderList', 'past_orders', 'data', 'cards']) {
-        if (node[k] != null) collectOrdersDeep(node[k], out, depth + 1)
-      }
-      // card wrappers
-      if (node.card && typeof node.card === 'object') collectOrdersDeep(node.card, out, depth + 1)
-      if (node.order && looksLikeOrder(node.order)) out.push(node.order)
+
+    if (looksLikeOrder(node)) out.push(node)
+
+    for (const k of Object.keys(node)) {
+      const v = node[k]
+      if (v && typeof v === 'object') collectOrdersDeep(v, out, depth + 1, seen)
     }
     return out
   }
@@ -230,11 +284,9 @@
     if (t === 'regular' || t === 'food') return false
     const blob = JSON.stringify(o).toLowerCase()
     if (blob.includes('instamart')) return true
-    // On Instamart hosts, assume feed is already Instamart-only
     if (/instamart\.(in|swiggy\.com)$/i.test(location.hostname)) return true
-    // Non-regular types on Swiggy feed are often Instamart / stores
     if (t && t !== 'regular' && t !== 'food') return true
-    return false
+    return true // capture feed on this host is treated as Instamart
   }
 
   function normalizeOrder(o) {
@@ -249,7 +301,7 @@
         num(it.effective_item_price),
       category: it.category_details?.category || it.category || null,
     }))
-    const id = String(o.order_id ?? o.orderId ?? o.id ?? '')
+    const id = String(o.order_id ?? o.orderId ?? o.orderID ?? o.id ?? '')
     const date = parseOrderDate(
       o.order_time ||
         o.ordered_time ||
@@ -286,7 +338,7 @@
   function rememberRawOrders(orders, url) {
     let added = 0
     for (const o of orders) {
-      const id = String(o.order_id ?? o.orderId ?? o.id ?? '')
+      const id = String(o.order_id ?? o.orderId ?? o.orderID ?? o.id ?? '')
       if (!id || state.seenIds.has(id)) continue
       state.seenIds.add(id)
       state.captured.push(o)
@@ -294,32 +346,70 @@
     }
     if (url) {
       state.lastUrls.push(url)
-      if (state.lastUrls.length > 12) state.lastUrls.shift()
+      if (state.lastUrls.length > 20) state.lastUrls.shift()
     }
     return added
   }
 
+  function urlInteresting(url) {
+    return /\/api\/|order|account|history|invoice|dash|widget|my-account|past/i.test(url)
+  }
+
+  function ingestNetworkJson(url, json) {
+    if (!json) return 0
+    if (urlInteresting(url)) {
+      state.interestingUrls.push(url)
+      if (state.interestingUrls.length > 40) state.interestingUrls.shift()
+      rememberSample(url, 200, json)
+    }
+    const found = collectOrdersDeep(json)
+    if (!found.length) return 0
+    return rememberRawOrders(found, url)
+  }
+
   function installCapture() {
-    if (window.__imXlCaptureInstalled) return
-    window.__imXlCaptureInstalled = true
+    if (window.__imXlCaptureInstalledV2) return
+    window.__imXlCaptureInstalledV2 = true
     const origFetch = window.fetch.bind(window)
     window.fetch = async (...args) => {
       const res = await origFetch(...args)
       if (!state.captureOn) return res
       try {
         const url = String(args[0]?.url || args[0] || '')
-        if (!/order/i.test(url)) return res
+        if (!urlInteresting(url)) return res
         const clone = res.clone()
-        clone.json().then((json) => {
-          const found = collectOrdersDeep(json)
-          const n = rememberRawOrders(found, url)
-          if (n) setStatus(`Captured +${n} (total ${state.captured.length}) from network…`)
-        }).catch(() => {})
+        const ct = clone.headers.get('content-type') || ''
+        if (!/json|text|javascript/i.test(ct) && ct) {
+          // still try parse
+        }
+        clone
+          .text()
+          .then((text) => {
+            if (!text || text.length < 2) return
+            try {
+              const json = JSON.parse(text)
+              const n = ingestNetworkJson(url, json)
+              if (n) {
+                setStatus(
+                  `Captured +${n} (total ${state.captured.length}). Keep scrolling, then Export.`,
+                )
+              } else if (/order/i.test(url)) {
+                setStatus(
+                  `Saw order URL but 0 parseable orders. Check console __imXlLastOrdersResponse. Captured=${state.captured.length}`,
+                )
+                console.log('[instamart-excel] order-ish response', url, json)
+              }
+            } catch {
+              /* ignore non-json */
+            }
+          })
+          .catch(() => {})
       } catch {
         /* ignore */
       }
       return res
     }
+
     const OrigXHR = window.XMLHttpRequest
     function WrappedXHR() {
       const xhr = new OrigXHR()
@@ -330,12 +420,15 @@
         return open.call(this, method, url, ...rest)
       }
       xhr.addEventListener('load', function () {
-        if (!state.captureOn || !/order/i.test(reqUrl)) return
+        if (!state.captureOn || !urlInteresting(reqUrl)) return
         try {
           const json = JSON.parse(xhr.responseText)
-          const found = collectOrdersDeep(json)
-          const n = rememberRawOrders(found, reqUrl)
-          if (n) setStatus(`Captured +${n} (total ${state.captured.length}) from network…`)
+          const n = ingestNetworkJson(reqUrl, json)
+          if (n) {
+            setStatus(
+              `Captured +${n} (total ${state.captured.length}). Keep scrolling, then Export.`,
+            )
+          }
         } catch {
           /* ignore */
         }
@@ -399,9 +492,15 @@
     const y2026 = normalized.filter((o) => o.date && Number(o.date.slice(0, 4)) === YEAR)
     const undated = normalized.filter((o) => !o.date)
     const delivered = y2026.filter(
-      (o) => /deliver|complete|arriv/i.test(o.status || '') && (o.total || 0) > 0,
+      (o) => /deliver|complete|arriv|success/i.test(o.status || '') && (o.total || 0) > 0,
     )
-    const spend = delivered.reduce((s, o) => s + (o.total || 0), 0)
+    // If status labels are weird, still count positive totals for spend note
+    const spendFallback = y2026
+      .filter((o) => (o.total || 0) > 0 && !/cancel|fail|undeliver/i.test(o.status || ''))
+      .reduce((s, o) => s + (o.total || 0), 0)
+    const spend = delivered.length
+      ? delivered.reduce((s, o) => s + (o.total || 0), 0)
+      : spendFallback
     const itemCount = y2026.reduce((s, o) => s + (o.items?.length || 0), 0)
 
     downloadOrdersCsv(y2026)
@@ -423,136 +522,143 @@
       'application/json',
     )
 
-    let note = `${YEAR}: ${y2026.length} Instamart orders · ${itemCount} items · delivered spend ≈ ₹${Math.round(spend).toLocaleString('en-IN')} · CSV + JSON downloaded`
+    let note = `${YEAR}: ${y2026.length} orders · ${itemCount} items · spend ≈ ₹${Math.round(spend).toLocaleString('en-IN')} · CSV + JSON downloaded`
     if (!y2026.length) {
-      note +=
-        ' · No 2026 rows yet — click Capture, open Orders / Past orders, scroll, then Export again (or use Account Statements PDF)'
+      note =
+        'Still 0 for 2026. Leave Capture ON, hard-refresh, open Orders, scroll. Or paste Network → order request as cURL tip: run Diagnose.'
     }
     if (undated.length) note += ` · ${undated.length} undated skipped`
     setStatus(note)
   }
 
   async function tryInstamartOrdersApi() {
+    const loc = pickLatLng()
     const qsVariants = [
       '',
-      '?order_id=',
-      '?page=0',
-      '?offset=0&limit=20',
+      loc ? `?lat=${encodeURIComponent(loc.lat)}&lng=${encodeURIComponent(loc.lng)}` : null,
+      '?page_number=0',
+      '?pageNo=0',
+      '?page=1',
+      '?offset=0',
+      '?size=20',
+      '?limit=20',
       '?count=20',
+      '?order_id=0',
+      '?last_order_id=0',
       '?orderType=INSTAMART',
-      '?order_type=INSTAMART',
-    ]
-    const paths = ['/api/instamart/orders', '/api/instamart/order/all']
-    const collected = []
-    const errors = []
+    ].filter(Boolean)
 
-    for (const path of paths) {
-      for (const qs of qsVariants) {
-        try {
-          const { ok, status, json, url } = await fetchJson(path + qs)
-          const found = collectOrdersDeep(json)
-          if (found.length) {
-            rememberRawOrders(found, url)
-            collected.push(...found)
-            setStatus(`API hit ${path}${qs || ''} → ${found.length} orders`)
-            // paginate if cursor-like next id present
-            let guard = 0
-            let lastId = found[found.length - 1]?.order_id ?? found[found.length - 1]?.orderId
-            while (lastId != null && guard++ < 80) {
-              await sleep(DELAY_MS)
-              const page = await fetchJson(
-                `${path}?order_id=${encodeURIComponent(lastId)}`,
-              )
-              const more = collectOrdersDeep(page.json)
-              if (!more.length) break
-              rememberRawOrders(more, page.url)
-              collected.push(...more)
-              const next = more[more.length - 1]?.order_id ?? more[more.length - 1]?.orderId
-              if (String(next) === String(lastId)) break
-              lastId = next
-              setStatus(`Paged Instamart orders… ${state.captured.length}`)
-            }
-            return collected
+    const collected = []
+    for (const qs of qsVariants) {
+      try {
+        const { json, url } = await fetchJson(`/api/instamart/orders${qs}`)
+        const found = collectOrdersDeep(json)
+        console.log('[instamart-excel] probe', url, {
+          statusCode: json?.statusCode,
+          statusMessage: json?.statusMessage,
+          keys: json && typeof json === 'object' ? Object.keys(json) : [],
+          found: found.length,
+          sample: json,
+        })
+        if (found.length) {
+          rememberRawOrders(found, url)
+          collected.push(...found)
+          // cursor pagination
+          let guard = 0
+          let lastId = found[found.length - 1]?.order_id ?? found[found.length - 1]?.orderId
+          while (lastId != null && guard++ < 100) {
+            await sleep(DELAY_MS)
+            const page = await fetchJson(
+              `/api/instamart/orders?order_id=${encodeURIComponent(lastId)}`,
+            )
+            const more = collectOrdersDeep(page.json)
+            if (!more.length) break
+            rememberRawOrders(more, page.url)
+            collected.push(...more)
+            const next = more[more.length - 1]?.order_id ?? more[more.length - 1]?.orderId
+            if (String(next) === String(lastId)) break
+            lastId = next
+            setStatus(`API paging… ${state.captured.length}`)
           }
-          const code = json?.statusCode ?? json?.status_code
-          if (!ok || (code != null && Number(code) !== 0 && Number(code) !== 200)) {
-            errors.push(`${path}${qs}: HTTP ${status} ${json?.statusMessage || json?.message || ''}`)
-          }
-        } catch (e) {
-          errors.push(`${path}${qs}: ${e.message || e}`)
+          return collected
         }
+      } catch (e) {
+        console.warn('[instamart-excel] probe fail', qs, e)
       }
     }
-    if (errors.length) console.warn('[instamart-excel] API attempts', errors.slice(0, 8))
     return collected
   }
 
-  async function trySwiggyDapi() {
-    // Same-origin only when already on swiggy.com (avoids CORS from instamart.in)
-    if (!/swiggy\.com$/i.test(location.hostname)) return []
-    const collected = []
-    let page = await fetchJson('/dapi/order/all')
-    let batch = collectOrdersDeep(page.json)
-    if (!batch.length) batch = page.json?.data?.orders || []
-    for (;;) {
-      if (!batch.length) break
-      rememberRawOrders(batch, page.url)
-      collected.push(...batch)
-      const lastId = batch[batch.length - 1]?.order_id
-      if (lastId == null) break
-      await sleep(DELAY_MS)
-      page = await fetchJson(`/dapi/order/all?order_id=${encodeURIComponent(lastId)}`)
-      batch = page.json?.data?.orders || collectOrdersDeep(page.json)
-      if (!batch.length) break
-      if (String(batch[batch.length - 1]?.order_id) === String(lastId)) break
-      setStatus(`Swiggy /dapi/order/all … ${collected.length}`)
+  async function diagnose() {
+    setStatus('Diagnosing /api/instamart/orders — see console…')
+    try {
+      const { json, status, url, text } = await fetchJson('/api/instamart/orders')
+      console.log('[instamart-excel] DIAG url', url)
+      console.log('[instamart-excel] DIAG http', status)
+      console.log('[instamart-excel] DIAG json', json)
+      console.log('[instamart-excel] DIAG text', text.slice(0, 2000))
+      console.log('[instamart-excel] DIAG samples', state.lastApiSamples)
+      console.log('[instamart-excel] DIAG interesting urls', state.interestingUrls)
+      console.log('[instamart-excel] DIAG captured', state.captured.length)
+      try {
+        await navigator.clipboard.writeText(text)
+        setStatus(
+          `Diagnose done (HTTP ${status}). Raw JSON copied to clipboard — paste it here in chat. Also in console as __imXlLastOrdersResponse.`,
+        )
+      } catch {
+        setStatus(
+          `Diagnose done (HTTP ${status}). Copy from console: copy(JSON.stringify(__imXlLastOrdersResponse))`,
+        )
+      }
+    } catch (e) {
+      setStatus(`Diagnose FAILED: ${e.message || e}`)
+      console.error(e)
     }
-    return collected.filter(isInstamartOrder)
   }
 
   async function export2026() {
     installCapture()
-    setStatus('Trying Instamart order APIs…')
-    let raw = await tryInstamartOrdersApi()
-    if (!raw.length) {
-      setStatus('Trying Swiggy order feed (Instamart filter)…')
-      raw = await trySwiggyDapi()
-    }
-    if (!raw.length && state.captured.length) {
-      raw = state.captured
-      setStatus(`Using ${raw.length} orders captured from page network…`)
-    }
-    if (!raw.length) {
-      setStatus(
-        'No orders yet. Click “Capture from page”, open Orders / Past orders, scroll to load history, then Export again.',
-      )
+    state.captureOn = true
+
+    if (state.captured.length) {
+      setStatus(`Exporting ${state.captured.length} captured orders…`)
+      finalize(state.captured, {
+        via: 'capture',
+        urls: state.lastUrls.slice(),
+        samples: state.lastApiSamples.slice(0, 5),
+      })
       return
     }
-    finalize(raw, {
-      via: state.captured.length ? 'api_and_or_capture' : 'api',
-      captured_count: state.captured.length,
-      last_urls: state.lastUrls.slice(),
-    })
+
+    setStatus('No captures yet — probing /api/instamart/orders…')
+    const raw = await tryInstamartOrdersApi()
+    if (raw.length) {
+      finalize(raw, { via: 'api', samples: state.lastApiSamples.slice(0, 5) })
+      return
+    }
+
+    const sample = state.lastApiSamples[0]
+    setStatus(
+      `Still 0 orders. API sample: HTTP ${sample?.status} statusCode=${sample?.statusCode} msg=${sample?.statusMessage || ''} keys=${(sample?.keys || []).join(',') || 'n/a'}. Keep Capture ON → open Orders → scroll, or click Diagnose and paste the JSON here.`,
+    )
   }
 
-  if (document.getElementById('im-xl-panel')) {
-    setStatus('Panel already open.')
-    return
-  }
+  // tear down old panel if present
+  document.getElementById('im-xl-panel')?.remove()
 
   installCapture()
   const panel = document.createElement('div')
   panel.id = 'im-xl-panel'
   panel.innerHTML = `
-    <div style="font:700 14px system-ui;margin-bottom:8px">Instamart → Excel (${YEAR})</div>
-    <div id="im-xl-status" style="font:500 12px/1.4 system-ui;min-height:3.2em">
-      Ready on ${location.host}. Prefer account-details / Orders while logged in.
+    <div style="font:700 14px system-ui;margin-bottom:8px">Instamart → Excel (${YEAR}) v2</div>
+    <div id="im-xl-status" style="font:500 12px/1.4 system-ui;min-height:3.6em">
+      Capture is ON. Open <b>Orders / Past orders</b>, scroll until count rises, then Export.
     </div>
     <button id="im-xl-go" style="margin-top:10px;width:100%;padding:10px;border:0;border-radius:8px;background:#5C1AFF;color:#fff;font:700 13px system-ui;cursor:pointer">
-      Export ${YEAR} Instamart orders
+      Export ${YEAR}
     </button>
-    <button id="im-xl-cap" style="margin-top:8px;width:100%;padding:9px;border:1px solid #5C1AFF;border-radius:8px;background:#fff;color:#5C1AFF;font:700 12px system-ui;cursor:pointer">
-      Capture from page (then open Orders & scroll)
+    <button id="im-xl-diag" style="margin-top:8px;width:100%;padding:9px;border:1px solid #5C1AFF;border-radius:8px;background:#fff;color:#5C1AFF;font:700 12px system-ui;cursor:pointer">
+      Diagnose (copy API JSON)
     </button>
   `
   Object.assign(panel.style, {
@@ -560,7 +666,7 @@
     right: '16px',
     bottom: '16px',
     zIndex: '2147483647',
-    width: '330px',
+    width: '340px',
     padding: '14px',
     borderRadius: '14px',
     background: '#fff',
@@ -582,11 +688,5 @@
       btn.disabled = false
     }
   }
-
-  panel.querySelector('#im-xl-cap').onclick = () => {
-    state.captureOn = true
-    setStatus(
-      'Capture ON — open Past / Orders, scroll to load more, wait until the counter rises, then click Export.',
-    )
-  }
+  panel.querySelector('#im-xl-diag').onclick = () => diagnose()
 })()
