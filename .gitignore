@@ -30,7 +30,7 @@ dist-ssr
 *.pem
 *.key
 
-# Personal Blinkit exports (real spend data)
+# Personal exports (real spend data)
 data/
 *.PERSONAL.json
 *.PERSONAL.csv
@@ -38,4 +38,8 @@ blinkit-orders-*.json
 blinkit-orders-*.csv
 blinkit-orders-*.xlsx
 blinkit-orders-*.xls
+swiggy-orders-*.json
+swiggy-orders-*.csv
+swiggy-orders-*.xlsx
+swiggy-orders-*.xls
 SPENDING-REPORT.md
